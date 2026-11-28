@@ -1,0 +1,8 @@
+DATA:
+  root_dir: 'data'
+  img_size: 128
+  patch_size: 8
+  n_frames: 8
+
+MODEL:
+  embed_dim: 256
