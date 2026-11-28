@@ -7,7 +7,7 @@ class TimeSformer(nn.Module):
         super().__init__()
         self.cfg = cfg
 
-    def forward(self, x):
+    def forward(self, x: torch.tensor):
         return x
 
 
@@ -44,7 +44,7 @@ class VideoPatcher(nn.Module):
         return x
 
 
-class TimeAttention(nn.Module):
+class TimeAttentionHead(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
@@ -80,5 +80,29 @@ class TimeAttention(nn.Module):
         attn = attn @ value
         attn = attn.transpose(dim0=1, dim1=2)
         attn = attn.flatten(1, 2)
+
+        return attn
+
+
+class SpaceAttentionHead(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg = cfg
+        self.embed_dim = self.cfg.MODEL.embed_dim
+        self.n_heads = self.cfg.MODEL.n_heads
+        self.head_dim = self.embed_dim // self.n_heads
+
+        self.query = nn.Linear(self.embed_dim, self.head_dim)
+        self.key = nn.Linear(self.embed_dim, self.head_dim)
+        self.value = nn.Linear(self.embed_dim, self.head_dim)
+
+    def forward(self, x: torch.tensor):
+        query = self.query(x)
+        key = self.key(x)
+        value = self.value(x)
+
+        attn = (query @ key.transpose(dim0=-2, dim1=-1)) / (self.head_dim**0.5)
+        attn = torch.softmax(attn, dim=-1)
+        attn = attn @ value
 
         return attn

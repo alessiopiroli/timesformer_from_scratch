@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from timesformer.model.timesformer_model import TimeAttention, VideoPatcher
+from timesformer.model.timesformer_model import SpaceAttentionHead, TimeAttentionHead, VideoPatcher
 from timesformer.utils.misc import load_config
 
 
@@ -35,7 +35,23 @@ def test_time_attention(cfg, bs):
     n_heads = cfg.MODEL.n_heads
 
     x = torch.rand(bs, F * N, D)
-    timeattention = TimeAttention(cfg)
-    out = timeattention(x)
+    timeattentionhead = TimeAttentionHead(cfg)
+    out = timeattentionhead(x)
 
     assert out.shape == (bs, F * N, D // n_heads)
+
+
+@pytest.mark.parametrize("bs", [1, 2, 4])
+def test_space_attention(cfg, bs):
+    F = cfg.DATA.n_frames
+    img_size = cfg.DATA.img_size
+    patch_size = cfg.DATA.patch_size
+    N = (img_size // patch_size) ** 2
+    D = cfg.MODEL.embed_dim
+    n_heads = cfg.MODEL.n_heads
+
+    x = torch.rand(bs, F, N + 1, D)
+    spaceattentionhead = SpaceAttentionHead(cfg)
+    out = spaceattentionhead(x)
+
+    assert out.shape == (bs, F, N + 1, D // n_heads)
