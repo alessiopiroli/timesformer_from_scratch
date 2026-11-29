@@ -5,3 +5,4 @@ artifacts/logs
 artifacts/model
 *__init__.py
 *.DS_Store
+*.json
