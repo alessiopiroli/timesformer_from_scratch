@@ -106,3 +106,19 @@ class SpaceAttentionHead(nn.Module):
         attn = attn @ value
 
         return attn
+
+
+class MLP(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg = cfg
+        self.embed_dim = self.cfg.MODEL.embed_dim
+
+        self.model = nn.Sequential(
+            nn.Linear(self.embed_dim, self.embed_dim * 4), nn.GELU(), nn.Linear(self.embed_dim * 4, self.embed_dim)
+        )
+
+    def forward(self, x):
+        x = self.model(x)
+
+        return x

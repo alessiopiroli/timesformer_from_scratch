@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from timesformer.model.timesformer_model import SpaceAttentionHead, TimeAttentionHead, VideoPatcher
+from timesformer.model.timesformer_model import MLP, SpaceAttentionHead, TimeAttentionHead, VideoPatcher
 from timesformer.utils.misc import load_config
 
 
@@ -55,3 +55,18 @@ def test_space_attention(cfg, bs):
     out = spaceattentionhead(x)
 
     assert out.shape == (bs, F, N + 1, D // n_heads)
+
+
+@pytest.mark.parametrize("bs", [1, 2, 4])
+def test_mlp(cfg, bs):
+    F = cfg.DATA.n_frames
+    img_size = cfg.DATA.img_size
+    patch_size = cfg.DATA.patch_size
+    N = (img_size // patch_size) ** 2
+    D = cfg.MODEL.embed_dim
+
+    x = torch.rand(bs, F * N + 1, D)
+    mlp = MLP(cfg)
+    out = mlp(x)
+
+    assert out.shape == (bs, F * N + 1, D)
