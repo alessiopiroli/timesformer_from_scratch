@@ -1,11 +1,24 @@
 DATA:
   root_dir: 'data'
+  dataset: 'UCF11_updated_mpg'
   img_size: 128
   patch_size: 8
   n_frames: 8
 
 MODEL:
-  embed_dim: 256
+  embed_dim: 128
   n_heads: 4
-  n_encoders: 4
+  n_encoders: 2
   n_classes: 11
+  dropout_rate: 0.2
+
+TRAINER:
+  n_epochs: 100
+  batch_size: 32
+  lr: 1e-4
+
+
+LOGGING:
+  logging_dir: "artifacts/logs"
+  media_dir: "artifacts/media"
+  trained_model: "artifacts/model/model_ucf11.pth"
