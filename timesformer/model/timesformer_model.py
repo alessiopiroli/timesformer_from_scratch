@@ -122,3 +122,54 @@ class MLP(nn.Module):
         x = self.model(x)
 
         return x
+
+
+class Encoder(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg = cfg
+        self.embed_dim = self.cfg.MODEL.embed_dim
+        self.n_heads = self.cfg.MODEL.n_heads
+        self.F = self.cfg.DATA.n_frames
+        self.img_size = self.cfg.DATA.img_size
+        self.patch_size = self.cfg.DATA.patch_size
+        self.N = (self.img_size // self.patch_size) ** 2
+
+        self.layernorm1 = nn.LayerNorm(self.embed_dim)
+        self.time_attention_heads = nn.ModuleList([TimeAttentionHead(cfg) for _ in range(self.n_heads)])
+        self.time_projection = nn.Linear(self.embed_dim, self.embed_dim)
+        self.layernorm2 = nn.LayerNorm(self.embed_dim)
+        self.space_attention_heads = nn.ModuleList([SpaceAttentionHead(cfg) for _ in range(self.n_heads)])
+        self.space_projection = nn.Linear(self.embed_dim, self.embed_dim)
+        self.layernorm3 = nn.LayerNorm(self.embed_dim)
+        self.mlp = MLP(self.cfg)
+
+    def forward(self, x):  # [B, F*N+1, D]
+        B = x.shape[0]  # B
+        cls_token1 = x[:, :1, :]  # [B, 1, D]
+        residual1 = x[:, 1:, :]  # [B, F*N, D]
+        x = self.layernorm1(x)  # [B, F*N+1, D]
+        x = x[:, 1:, :]  # [B, F*N, D]
+        x = torch.cat([time_attn_head(x) for time_attn_head in self.time_attention_heads], dim=-1)  # [B, F*N, D]
+        x = self.time_projection(x)  # [B, F*N, D]
+        x = x + residual1  # [B, F*N, D]
+        residual2 = torch.cat([cls_token1, x], dim=-2)  # [B, F*N+1, D] <- [[B, 1, D], [B, F*N, D]]
+        x = self.layernorm2(residual2)  # [B, F*N+1, D]
+        cls_token2 = x[:, torch.newaxis, :1, :]  # [B, 1, 1, D]
+        x = x[:, 1:, :]  # [B, F*N, D]
+        x = x.unflatten(1, (self.F, self.N))  # [B, F, N, D]
+        cls_token2 = cls_token2.expand(B, self.F, 1, self.embed_dim)  # [B, F, 1, D]
+        x = torch.cat([cls_token2, x], dim=-2)  # [B, F, N+1, D] <- [[B, F, 1, D], [B, F, N, D]]
+        x = torch.cat([space_attn_head(x) for space_attn_head in self.space_attention_heads], dim=-1)  # [B, F, N+1, D]
+        x = self.space_projection(x)  # [B, F, N+1, D]
+        cls_token3 = x[:, :, :1, :]  # [B, F, 1, D]
+        x = x[:, :, 1:, :]
+        x = x.flatten(1, 2)
+        mean_cls = torch.mean(cls_token3, dim=1)
+        x = torch.cat([mean_cls, x], dim=1)
+        residual3 = x + residual2
+        x = self.layernorm3(residual3)
+        x = self.mlp(x)
+        x = x + residual3
+
+        return x
