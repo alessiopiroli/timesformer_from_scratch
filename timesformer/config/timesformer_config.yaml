@@ -7,3 +7,5 @@ DATA:
 MODEL:
   embed_dim: 256
   n_heads: 4
+  n_encoders: 4
+  n_classes: 11

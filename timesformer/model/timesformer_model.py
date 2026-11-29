@@ -6,8 +6,20 @@ class TimeSformer(nn.Module):
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
+        self.n_encoders = self.cfg.MODEL.n_encoders
+
+        self.video_patcher = VideoPatcher(self.cfg)
+        self.encoders = nn.ModuleList([Encoder(cfg) for _ in range(self.n_encoders)])
+        self.head = Head(self.cfg)
 
     def forward(self, x: torch.tensor):
+        x = self.video_patcher(x)
+        for encoder in self.encoders:
+            x = encoder(x)
+
+        x = x[:, 0, :]
+        x = self.head(x)
+
         return x
 
 
@@ -118,7 +130,7 @@ class MLP(nn.Module):
             nn.Linear(self.embed_dim, self.embed_dim * 4), nn.GELU(), nn.Linear(self.embed_dim * 4, self.embed_dim)
         )
 
-    def forward(self, x):
+    def forward(self, x: torch.tensor):
         x = self.model(x)
 
         return x
@@ -144,25 +156,25 @@ class Encoder(nn.Module):
         self.layernorm3 = nn.LayerNorm(self.embed_dim)
         self.mlp = MLP(self.cfg)
 
-    def forward(self, x):  # [B, F*N+1, D]
-        B = x.shape[0]  # B
-        cls_token1 = x[:, :1, :]  # [B, 1, D]
-        residual1 = x[:, 1:, :]  # [B, F*N, D]
-        x = self.layernorm1(x)  # [B, F*N+1, D]
-        x = x[:, 1:, :]  # [B, F*N, D]
-        x = torch.cat([time_attn_head(x) for time_attn_head in self.time_attention_heads], dim=-1)  # [B, F*N, D]
-        x = self.time_projection(x)  # [B, F*N, D]
-        x = x + residual1  # [B, F*N, D]
-        residual2 = torch.cat([cls_token1, x], dim=-2)  # [B, F*N+1, D] <- [[B, 1, D], [B, F*N, D]]
-        x = self.layernorm2(residual2)  # [B, F*N+1, D]
-        cls_token2 = x[:, torch.newaxis, :1, :]  # [B, 1, 1, D]
-        x = x[:, 1:, :]  # [B, F*N, D]
-        x = x.unflatten(1, (self.F, self.N))  # [B, F, N, D]
-        cls_token2 = cls_token2.expand(B, self.F, 1, self.embed_dim)  # [B, F, 1, D]
-        x = torch.cat([cls_token2, x], dim=-2)  # [B, F, N+1, D] <- [[B, F, 1, D], [B, F, N, D]]
-        x = torch.cat([space_attn_head(x) for space_attn_head in self.space_attention_heads], dim=-1)  # [B, F, N+1, D]
-        x = self.space_projection(x)  # [B, F, N+1, D]
-        cls_token3 = x[:, :, :1, :]  # [B, F, 1, D]
+    def forward(self, x: torch.tensor):
+        B = x.shape[0]
+        cls_token1 = x[:, :1, :]
+        residual1 = x[:, 1:, :]
+        x = self.layernorm1(x)
+        x = x[:, 1:, :]
+        x = torch.cat([time_attn_head(x) for time_attn_head in self.time_attention_heads], dim=-1)
+        x = self.time_projection(x)
+        x = x + residual1
+        residual2 = torch.cat([cls_token1, x], dim=-2)
+        x = self.layernorm2(residual2)
+        cls_token2 = x[:, torch.newaxis, :1, :]
+        x = x[:, 1:, :]
+        x = x.unflatten(1, (self.F, self.N))
+        cls_token2 = cls_token2.expand(B, self.F, 1, self.embed_dim)
+        x = torch.cat([cls_token2, x], dim=-2)
+        x = torch.cat([space_attn_head(x) for space_attn_head in self.space_attention_heads], dim=-1)
+        x = self.space_projection(x)
+        cls_token3 = x[:, :, :1, :]
         x = x[:, :, 1:, :]
         x = x.flatten(1, 2)
         mean_cls = torch.mean(cls_token3, dim=1)
@@ -171,5 +183,25 @@ class Encoder(nn.Module):
         x = self.layernorm3(residual3)
         x = self.mlp(x)
         x = x + residual3
+
+        return x
+
+
+class Head(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg = cfg
+        self.embed_dim = self.cfg.MODEL.embed_dim
+        self.n_classes = self.cfg.MODEL.n_classes
+
+        self.head = nn.Sequential(
+            nn.LayerNorm(self.embed_dim),
+            nn.Linear(self.embed_dim, self.embed_dim),
+            nn.GELU(),
+            nn.Linear(self.embed_dim, self.n_classes),
+        )
+
+    def forward(self, x: torch.tensor):
+        x = self.head(x)
 
         return x

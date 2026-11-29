@@ -1,7 +1,15 @@
 import pytest
 import torch
 
-from timesformer.model.timesformer_model import MLP, Encoder, SpaceAttentionHead, TimeAttentionHead, VideoPatcher
+from timesformer.model.timesformer_model import (
+    MLP,
+    Encoder,
+    Head,
+    SpaceAttentionHead,
+    TimeAttentionHead,
+    TimeSformer,
+    VideoPatcher,
+)
 from timesformer.utils.misc import load_config
 
 
@@ -85,3 +93,31 @@ def test_encoder(cfg, bs):
     out = encoder(x)
 
     assert out.shape == x.shape
+
+
+@pytest.mark.parametrize("bs", [1, 2, 4])
+def test_head(cfg, bs):
+    D = cfg.MODEL.embed_dim
+    n_classes = cfg.MODEL.n_classes
+
+    x = torch.rand(bs, D)
+    head = Head(cfg)
+    out = head(x)
+
+    assert out.shape == (bs, n_classes)
+
+
+@pytest.mark.parametrize("bs", [1, 2, 4])
+def test_timesformer(cfg, bs):
+    F = cfg.DATA.n_frames
+    img_size = cfg.DATA.img_size
+    patch_size = cfg.DATA.patch_size
+    N = (img_size // patch_size) ** 2
+    D = cfg.MODEL.embed_dim
+    n_classes = cfg.MODEL.n_classes
+
+    x = torch.rand(bs, F, 3, img_size, img_size)
+    timesformer = TimeSformer(cfg)
+    out = timesformer(x)
+
+    assert out.shape == (bs, n_classes)
