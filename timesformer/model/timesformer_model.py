@@ -12,7 +12,7 @@ class TimeSformer(nn.Module):
         self.encoders = nn.ModuleList([Encoder(cfg) for _ in range(self.n_encoders)])
         self.head = Head(self.cfg)
 
-    def forward(self, x: torch.tensor):
+    def forward(self, x: torch.Tensor):
         x = self.video_patcher(x)
         for encoder in self.encoders:
             x = encoder(x)
@@ -40,7 +40,7 @@ class VideoPatcher(nn.Module):
         self.class_token = nn.Parameter(torch.randn(1, 1, self.embed_dim) * 0.02)
         self.pos_embedding = nn.Parameter(torch.randn(1, self.n_frames * self.n_patches, self.embed_dim) * 0.02)
 
-    def forward(self, x: torch.tensor):
+    def forward(self, x: torch.Tensor):
         B, F = x.shape[:2]
         x = torch.flatten(x, 0, 1)
         x = self.unfold(x)
@@ -67,12 +67,14 @@ class TimeAttentionHead(nn.Module):
         self.img_size = self.cfg.DATA.img_size
         self.patch_size = self.cfg.DATA.patch_size
         self.n_patches = (self.img_size // self.patch_size) ** 2
+        self.dropout_rate = self.cfg.MODEL.dropout_rate
 
         self.query = nn.Linear(self.embed_dim, self.head_dim)
         self.key = nn.Linear(self.embed_dim, self.head_dim)
         self.value = nn.Linear(self.embed_dim, self.head_dim)
+        self.dropout = nn.Dropout(self.dropout_rate)
 
-    def forward(self, x: torch.tensor):
+    def forward(self, x: torch.Tensor):
         query = self.query(x)
         key = self.key(x)
         value = self.value(x)
@@ -89,6 +91,7 @@ class TimeAttentionHead(nn.Module):
 
         attn = (query @ key) / (self.head_dim**0.5)
         attn = torch.softmax(attn, dim=-1)
+        attn = self.dropout(attn)
         attn = attn @ value
         attn = attn.transpose(dim0=1, dim1=2)
         attn = attn.flatten(1, 2)
@@ -103,18 +106,21 @@ class SpaceAttentionHead(nn.Module):
         self.embed_dim = self.cfg.MODEL.embed_dim
         self.n_heads = self.cfg.MODEL.n_heads
         self.head_dim = self.embed_dim // self.n_heads
+        self.dropout_rate = self.cfg.MODEL.dropout_rate
 
         self.query = nn.Linear(self.embed_dim, self.head_dim)
         self.key = nn.Linear(self.embed_dim, self.head_dim)
         self.value = nn.Linear(self.embed_dim, self.head_dim)
+        self.dropout = nn.Dropout(self.dropout_rate)
 
-    def forward(self, x: torch.tensor):
+    def forward(self, x: torch.Tensor):
         query = self.query(x)
         key = self.key(x)
         value = self.value(x)
 
         attn = (query @ key.transpose(dim0=-2, dim1=-1)) / (self.head_dim**0.5)
         attn = torch.softmax(attn, dim=-1)
+        attn = self.dropout(attn)
         attn = attn @ value
 
         return attn
@@ -130,7 +136,7 @@ class MLP(nn.Module):
             nn.Linear(self.embed_dim, self.embed_dim * 4), nn.GELU(), nn.Linear(self.embed_dim * 4, self.embed_dim)
         )
 
-    def forward(self, x: torch.tensor):
+    def forward(self, x: torch.Tensor):
         x = self.model(x)
 
         return x
@@ -156,7 +162,7 @@ class Encoder(nn.Module):
         self.layernorm3 = nn.LayerNorm(self.embed_dim)
         self.mlp = MLP(self.cfg)
 
-    def forward(self, x: torch.tensor):
+    def forward(self, x: torch.Tensor):
         B = x.shape[0]
         cls_token1 = x[:, :1, :]
         residual1 = x[:, 1:, :]
@@ -201,7 +207,7 @@ class Head(nn.Module):
             nn.Linear(self.embed_dim, self.n_classes),
         )
 
-    def forward(self, x: torch.tensor):
+    def forward(self, x: torch.Tensor):
         x = self.head(x)
 
         return x
